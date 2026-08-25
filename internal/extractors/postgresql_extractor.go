@@ -14,7 +14,7 @@ func (p *PostgresqlExtractor) Extract(
 	ctx context.Context,
 	task domain.ExecutionUnit,
 ) error {
-	fmt.Printf("POSTGRESQL_EXTRACTOR: Extracting data for %s\n", task.Module.ModuleCode)
+	fmt.Printf("POSTGRESQL_EXTRACTOR: Extracting data for %s\n", task.ModuleCode)
 
 	return nil
 }

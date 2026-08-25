@@ -19,7 +19,7 @@ func (b *BronzeStrategy) Execute(
 	ctx context.Context,
 	unit domain.ExecutionUnit,
 ) error {
-	extractor, err := b.registry.Get(unit.Source.SourceSystem)
+	extractor, err := b.registry.Get(unit.ModuleSourceSystem)
 	if err != nil {
 		return err
 	}

@@ -16,7 +16,7 @@ func (r *Repository) FindModules(ctx context.Context, db DBTX, batchCode string,
 		WHERE BATCH_CODE = $1
 		  AND MODULE_LAYER_ID = $2
 		`
-	rows, err := db.QueryContext(ctx, query, batchCode, layer.Layer.LayerID)
+	rows, err := db.QueryContext(ctx, query, batchCode, layer.LayerID)
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func (r *Repository) FindModules(ctx context.Context, db DBTX, batchCode string,
 	for rows.Next() {
 		var module domain.ExecutionUnit
 
-		err = rows.Scan(&module.Module.ModuleID, &module.Module.ModuleCode)
+		err = rows.Scan(&module.ModuleID, &module.ModuleCode)
 		if err != nil {
 			return nil, err
 		}
@@ -53,12 +53,12 @@ func (r *Repository) InsertModuleRun(ctx context.Context, db DBTX, batchRunID st
 	VALUES ($1, $2, $3, 'SUCCESS', 'N', Now())
 	RETURNING MODULE_RUN_ID
 	`
-	err := db.QueryRowContext(ctx, query, batchRunID, layerRunID, module.Module.ModuleID).Scan(&moduleRun.Module.ModuleRunID)
+	err := db.QueryRowContext(ctx, query, batchRunID, layerRunID, module.ModuleID).Scan(&moduleRun.ModuleRunID)
 	if err != nil {
 		return domain.ExecutionUnit{}, err
 	}
 
-	moduleRun.Source.SourceSystem = "CSV"
+	moduleRun.ModuleSourceSystem = "CSV"
 
 	return moduleRun, nil
 }

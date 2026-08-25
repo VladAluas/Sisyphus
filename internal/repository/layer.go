@@ -29,7 +29,7 @@ func (r *Repository) FindLayers(ctx context.Context, db DBTX, batchCode string) 
 	for rows.Next() {
 		var layer domain.ExecutionLayer
 
-		if err = rows.Scan(&layer.Layer.LayerID, &layer.Layer.LayerCode); err != nil {
+		if err = rows.Scan(&layer.LayerID, &layer.LayerCode); err != nil {
 			return nil, err
 		}
 		layers = append(layers, layer)
@@ -55,7 +55,7 @@ func (r *Repository) InsertLayerRun(ctx context.Context, db DBTX, layer domain.E
 	VALUES ($1, $2, 'PENDING', 'N', Now())
 	RETURNING LAYER_RUN_ID
 	`
-	err := db.QueryRowContext(ctx, query, batchRunID, layerRunID.Layer.LayerID).Scan(&layerRunID.Layer.LayerRunID)
+	err := db.QueryRowContext(ctx, query, batchRunID, layerRunID.LayerID).Scan(&layerRunID.LayerRunID)
 	if err != nil {
 		return domain.ExecutionLayer{}, err
 	}
@@ -81,7 +81,7 @@ func (r *Repository) CheckLayerStatus(ctx context.Context, db DBTX, batchRunID s
 	defer rows.Close()
 
 	for rows.Next() {
-		var md domain.Module
+		var md domain.ExecutionUnit
 
 		err := rows.Scan(&md.ModuleCode)
 		if err != nil {
