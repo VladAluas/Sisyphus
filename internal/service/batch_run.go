@@ -32,15 +32,16 @@ func (s *BatchService) StartBatchRun(ctx context.Context, batchCode string) (dom
 		return domain.ExecutionPlan{}, err
 	}
 
-	brID, err := s.repo.CheckReprocessInstance(ctx, tx, batchCode)
+	plan, err := s.repo.CheckReprocessInstance(ctx, tx, batchCode)
 	if err != nil {
 		return domain.ExecutionPlan{}, err
 	}
-	//
+
 	// Check for failed Batches from previous runs
 	fmt.Printf("Checking for previous failed runs of %s\n", batchCode)
-	if brID != "" {
-		fmt.Printf("There was a failed batch: %s\n", brID)
+	if (domain.ExecutionPlan{} == plan) {
+		fmt.Printf("There was a failed batch: %s\n", plan.Batch.BatchRunID)
+		return plan, nil
 	} else {
 		fmt.Print("No failed Batch found. Continuing...\n")
 	}
