@@ -32,14 +32,14 @@ func (s *BatchService) StartBatchRun(ctx context.Context, batchCode string) (dom
 		return domain.ExecutionPlan{}, err
 	}
 
-	plan, err := s.repo.CheckReprocessInstance(ctx, tx, batchCode)
+	plan, err := s.repo.FindRerunnableBatches(ctx, tx, batchCode)
 	if err != nil {
 		return domain.ExecutionPlan{}, err
 	}
 
 	// Check for failed Batches from previous runs
 	fmt.Printf("Checking for previous failed runs of %s\n", batchCode)
-	if (domain.ExecutionPlan{} == plan) {
+	if plan.Batch.BatchRunID != "" {
 		fmt.Printf("There was a failed batch: %s\n", plan.Batch.BatchRunID)
 		return plan, nil
 	} else {
@@ -49,45 +49,10 @@ func (s *BatchService) StartBatchRun(ctx context.Context, batchCode string) (dom
 	// If there is no batch running at the time, create a new batchRun
 	fmt.Printf("%s is not running. Proceeding with new run\n", batchCode)
 
-	executionPlan, err := s.repo.InsertBatchRun(ctx, tx, batchCode)
+	executionPlan, err := s.repo.InsertNewRun(ctx, tx, batchCode)
 	if err != nil {
 		return domain.ExecutionPlan{}, err
 	}
-
-	// Insert the layers for the new batch
-	layers, err := s.repo.FindLayers(ctx, tx, batchCode)
-	if err != nil {
-		return domain.ExecutionPlan{}, err
-	}
-
-	var layerRuns []domain.ExecutionLayer
-
-	for _, layer := range layers {
-		var layerRun domain.ExecutionLayer
-		layerRun, err := s.repo.InsertLayerRun(ctx, tx, layer, executionPlan.Batch.BatchRunID)
-		if err != nil {
-			return domain.ExecutionPlan{}, err
-		}
-
-		// Insert the Modules for each Layer
-		modules, err := s.repo.FindModules(ctx, tx, executionPlan.Batch.BatchCode, layerRun)
-		if err != nil {
-			return domain.ExecutionPlan{}, err
-		}
-
-		var moduleRuns []domain.ExecutionUnit
-		for _, module := range modules {
-			module, err := s.repo.InsertModuleRun(ctx, tx, executionPlan.Batch.BatchRunID, layerRun.Layer.LayerRunID, module)
-			if err != nil {
-				return domain.ExecutionPlan{}, err
-			}
-			moduleRuns = append(moduleRuns, module)
-		}
-		layerRun.Modules = moduleRuns
-		layerRuns = append(layerRuns, layerRun)
-	}
-
-	executionPlan.Layers = layerRuns
 
 	// COMMIT transactions
 	if err = tx.Commit(); err != nil {
@@ -105,11 +70,11 @@ func (s *BatchService) UpdateBatchRunStatus(ctx context.Context, batch domain.Ex
 	defer tx.Rollback()
 
 	for _, ly := range b.Layers {
-		status, err := s.repo.CheckLayerStatus(ctx, tx, b.Batch.BatchRunID, ly.Layer.LayerCode)
+		status, err := s.repo.CheckLayerStatus(ctx, tx, b.Batch.BatchRunID, ly.LayerCode)
 		if err != nil {
 			return err
 		}
-		err = s.repo.UpdateLayerStatus(ctx, tx, ly.Layer.LayerRunID, status)
+		err = s.repo.UpdateLayerStatus(ctx, tx, ly.LayerRunID, status)
 		if err != nil {
 			return err
 		}

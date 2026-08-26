@@ -19,11 +19,11 @@ func New(pool *worker.Pool, strategy *strategy.StrategyRegistry) *Orchestrator {
 }
 
 func (o *Orchestrator) executeLayer(ctx context.Context, layer domain.ExecutionLayer, strategy strategy.Strategy) error {
-	return o.pool.Run(ctx, layer.LayerModules, strategy)
+	return o.pool.Run(ctx, layer.Modules, strategy)
 }
 
 func (o *Orchestrator) Run(ctx context.Context, plan domain.ExecutionPlan) error {
-	for _, layer := range plan.BatchLayers {
+	for _, layer := range plan.Layers {
 
 		strategy, err := o.strategy.Get(layer.LayerCode)
 		if err != nil {
