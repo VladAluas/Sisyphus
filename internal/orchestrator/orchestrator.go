@@ -25,7 +25,7 @@ func (o *Orchestrator) executeLayer(ctx context.Context, layer domain.ExecutionL
 func (o *Orchestrator) Run(ctx context.Context, plan domain.ExecutionPlan) error {
 	for _, layer := range plan.Layers {
 
-		strategy, err := o.strategy.Get(layer.Layer.LayerCode)
+		strategy, err := o.strategy.Get(layer.LayerCode)
 		if err != nil {
 			return err
 		}

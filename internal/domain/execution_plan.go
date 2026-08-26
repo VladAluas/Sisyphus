@@ -2,18 +2,29 @@
 package domain
 
 type ExecutionPlan struct {
-	Batch  Batch
+	Batch  ExecutionBatch
 	Layers []ExecutionLayer
 }
 
+type ExecutionBatch struct {
+	BatchID         string
+	BatchCode       string
+	BatchRunID      string
+	BatchParameters map[string]string
+}
+
 type ExecutionLayer struct {
-  Layer   Layer
-	Status  string
-	Modules []ExecutionUnit
+	LayerID     string
+	LayerCode   string
+	LayerRunID  string
+	LayerStatus string
+	Modules     []ExecutionUnit
 }
 
 type ExecutionUnit struct {
-	Module Module
-	Source Source
-	Status string
+	ModuleID           string
+	ModuleCode         string
+	ModuleRunID        string
+	ModuleSourceSystem string
+	ModuleStatus       string
 }

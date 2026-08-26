@@ -14,7 +14,7 @@ func (p *CsvExtractor) Extract(
 	ctx context.Context,
 	task domain.ExecutionUnit,
 ) error {
-	fmt.Printf("CSV_EXTRACTOR: Extracting data for %s\n", task.Module.ModuleCode)
+	fmt.Printf("CSV_EXTRACTOR: Extracting data for %s\n", task.ModuleCode)
 
 	return nil
 }
