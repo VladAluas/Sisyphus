@@ -35,28 +35,24 @@ func (r *Repository) CheckRunningInstance(ctx context.Context, db DBTX, batchCod
 	for rows.Next() {
 		var b domain.ExecutionPlan
 
-		err := rows.Scan(&b.BatchCode)
+		err := rows.Scan(&b.Batch.BatchCode)
 		if err != nil {
 			return err
 		}
-		if b.BatchCode != "" {
-			return fmt.Errorf("%s is still running, retry later", b.BatchCode)
+		if b.Batch.BatchCode != "" {
+			return fmt.Errorf("%s is still running, retry later", b.Batch.BatchCode)
 		}
 	}
 	return nil
 }
 
-// CheckReprocessInstance checks to see if there are any instances that need to be run once more with the same setup
+// FindRerunnableBatches checks to see if there are any instances that need to be run once more with the same setup
 // The reprocessing can be due to a failure of a manual setup due to business logic
-func (r *Repository) CheckReprocessInstance(ctx context.Context, db DBTX, batchCode string) (domain.ExecutionPlan, error) {
+func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCode string) (domain.ExecutionPlan, error) {
+	var plan domain.ExecutionPlan
+	var initialized bool
+
 	// If this query return results, I will simply return the execution plan for the failed BATCH / LAYER / MODULE
-	//
-
-	// var plan domain.ExecutionPlan
-	// var b domain.Batch
-	// var l domain.Layer
-	// var m domain.Module
-
 	query := `
 	WITH T AS
 	(SELECT
@@ -78,9 +74,7 @@ func (r *Repository) CheckReprocessInstance(ctx context.Context, db DBTX, batchC
 	LEFT JOIN dp_ctrl.MODULE           m ON m.MODULE_ID      = lmr.MODULE_ID
 	WHERE 1 = 1
 		AND b.BATCH_CODE = $1
-		AND (lbr.STATUS        = 'FAILED'
-			OR llr.STATUS        = 'FAILED'
-			OR lmr.STATUS        = 'FAILED'
+		AND (lmr.STATUS        = 'FAILED'
 			OR lbr.REPROCESS_RUN = 'Y'
 			OR llr.REPROCESS_RUN = 'Y'
 			OR lmr.REPROCESS_RUN = 'Y'
@@ -105,9 +99,6 @@ func (r *Repository) CheckReprocessInstance(ctx context.Context, db DBTX, batchC
 		return domain.ExecutionPlan{}, err
 	}
 	defer rows.Close()
-
-	var plan domain.ExecutionPlan
-	var initialized bool
 
 	for rows.Next() {
 
@@ -142,9 +133,11 @@ func (r *Repository) CheckReprocessInstance(ctx context.Context, db DBTX, batchC
 
 		// Batch is the root of the plan.
 		if !initialized {
-			plan.BatchID = batchID
-			plan.BatchCode = batchCode
-			plan.BatchRunID = batchRunID
+			plan.Batch = domain.ExecutionBatch{
+				BatchID:    batchID,
+				BatchCode:  batchCode,
+				BatchRunID: batchRunID,
+			}
 
 			initialized = true
 		}
@@ -152,8 +145,8 @@ func (r *Repository) CheckReprocessInstance(ctx context.Context, db DBTX, batchC
 		// Find the layer in the plan.
 		layerIndex := -1
 
-		for i := range plan.BatchLayers {
-			if plan.BatchLayers[i].LayerID == layerID {
+		for i := range plan.Layers {
+			if plan.Layers[i].LayerID == layerID {
 				layerIndex = i
 				break
 			}
@@ -162,8 +155,8 @@ func (r *Repository) CheckReprocessInstance(ctx context.Context, db DBTX, batchC
 		// Layer does not exist yet.
 		if layerIndex == -1 {
 
-			plan.BatchLayers = append(
-				plan.BatchLayers,
+			plan.Layers = append(
+				plan.Layers,
 				domain.ExecutionLayer{
 					LayerID:    layerID,
 					LayerCode:  layerCode,
@@ -171,13 +164,13 @@ func (r *Repository) CheckReprocessInstance(ctx context.Context, db DBTX, batchC
 				},
 			)
 
-			layerIndex = len(plan.BatchLayers) - 1
+			layerIndex = len(plan.Layers) - 1
 		}
 
 		// Add module to the layer.
 		if moduleID != "" {
-			plan.BatchLayers[layerIndex].LayerModules = append(
-				plan.BatchLayers[layerIndex].LayerModules,
+			plan.Layers[layerIndex].Modules = append(
+				plan.Layers[layerIndex].Modules,
 				domain.ExecutionUnit{
 					ModuleID:           moduleID,
 					ModuleCode:         moduleCode,
@@ -186,20 +179,18 @@ func (r *Repository) CheckReprocessInstance(ctx context.Context, db DBTX, batchC
 				},
 			)
 		}
+	}
+
+	if err := rows.Err(); err != nil {
 		return domain.ExecutionPlan{}, err
 	}
-
 	if !initialized {
-		return domain.ExecutionPlan{}, fmt.Errorf(
-			"no rerunnable execution found for batch %s",
-			batchCode,
-		)
+		return domain.ExecutionPlan{}, err
 	}
-
 	return plan, nil
 }
 
-// InsertBatchRun initialises a new batch run and returns the ID
+// InsertBatchRun initialises a new batch run and returns the ExecutionPlan with the batch information
 func (r *Repository) InsertBatchRun(ctx context.Context, db DBTX, batchCode string) (domain.ExecutionPlan, error) {
 	var batchRunID domain.ExecutionPlan
 	query := `
@@ -220,12 +211,12 @@ func (r *Repository) InsertBatchRun(ctx context.Context, db DBTX, batchCode stri
 	  AND BATCH_CODE = $1
 	RETURNING BATCH_ID, BATCH_RUN_ID
 	`
-	err := db.QueryRowContext(ctx, query, batchCode).Scan(&batchRunID.BatchID, &batchRunID.BatchRunID)
+	err := db.QueryRowContext(ctx, query, batchCode).Scan(&batchRunID.Batch.BatchID, &batchRunID.Batch.BatchRunID)
 	if err != nil {
 		return domain.ExecutionPlan{}, err
 	}
 
-	err = db.QueryRowContext(ctx, `SELECT $1 AS BATCH_CODE`, batchCode).Scan(&batchRunID.BatchCode)
+	err = db.QueryRowContext(ctx, `SELECT $1 AS BATCH_CODE`, batchCode).Scan(&batchRunID.Batch.BatchCode)
 	if err != nil {
 		return domain.ExecutionPlan{}, err
 	}
