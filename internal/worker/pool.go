@@ -2,31 +2,31 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/VladAluas/Sisyphus/internal/domain"
-	"github.com/VladAluas/Sisyphus/internal/strategy"
 )
 
 type Pool struct {
-	workers  int
+	workers int
 }
 
 func New(workers int) *Pool {
-	return &Pool{ workers}
+	return &Pool{workers}
 }
 
-func (p *Pool) Run(ctx context.Context, units []domain.ExecutionUnit, strategy strategy.Strategy) error {
+func (p *Pool) Run(ctx context.Context, units []domain.ExecutionUnit, execute func(context.Context, domain.ExecutionUnit) error) error {
 	jobs := make(chan domain.ExecutionUnit)
 	errs := make(chan error)
 
 	var wg sync.WaitGroup
 
-	for i := range p.workers {
+	for range p.workers {
 
 		wg.Add(1)
 
-		go func(workerID int) {
+		go func() {
 			defer wg.Done()
 
 			for {
@@ -39,11 +39,11 @@ func (p *Pool) Run(ctx context.Context, units []domain.ExecutionUnit, strategy s
 						return
 					}
 
-					err := strategy.Execute(ctx, unit)
+					err := execute(ctx, unit)
 					errs <- err
 				}
 			}
-		}(i)
+		}()
 	}
 
 	go func() {
@@ -64,11 +64,12 @@ func (p *Pool) Run(ctx context.Context, units []domain.ExecutionUnit, strategy s
 		close(errs)
 	}()
 
+	var runErr error
 	for err := range errs {
 		if err != nil {
-			return err
+			runErr = errors.Join(runErr, err)
 		}
 	}
 
-	return nil
+	return errors.Join(runErr, ctx.Err())
 }
