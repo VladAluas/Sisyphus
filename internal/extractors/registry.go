@@ -1,6 +1,9 @@
 package extractors
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type ExtractorsRegistry struct {
 	extractors map[string]Extractor
@@ -13,11 +16,11 @@ func NewRegistry() *ExtractorsRegistry {
 }
 
 func (r *ExtractorsRegistry) Register(name string, e Extractor) {
-	r.extractors[name] = e
+	r.extractors[strings.ToUpper(strings.TrimSpace(name))] = e
 }
 
 func (r *ExtractorsRegistry) Get(name string) (Extractor, error) {
-	e, ok := r.extractors[name]
+	e, ok := r.extractors[strings.ToUpper(strings.TrimSpace(name))]
 	if !ok {
 		return nil, fmt.Errorf("unknown extractor %s", name)
 	}
