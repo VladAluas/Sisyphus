@@ -3,14 +3,20 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"os"
+	"sync"
 
 	"github.com/VladAluas/Sisyphus/internal/config"
 	"github.com/VladAluas/Sisyphus/internal/db"
+	"github.com/VladAluas/Sisyphus/internal/extractors"
 	"github.com/VladAluas/Sisyphus/internal/orchestrator"
 	"github.com/VladAluas/Sisyphus/internal/repository"
+	"github.com/VladAluas/Sisyphus/internal/secrets"
 	"github.com/VladAluas/Sisyphus/internal/service"
+	"github.com/VladAluas/Sisyphus/internal/storage"
 	"github.com/VladAluas/Sisyphus/internal/strategy"
 	"github.com/VladAluas/Sisyphus/internal/worker"
 )
@@ -39,6 +45,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+
+	defer pg.Close()
 
 	// Context
 	ctx := context.Background()
