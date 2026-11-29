@@ -7,40 +7,6 @@ import (
 	"github.com/VladAluas/Sisyphus/internal/domain"
 )
 
-func (r *Repository) FindLayers(ctx context.Context, db DBTX, batchCode string) ([]domain.ExecutionLayer, error) {
-	var layers []domain.ExecutionLayer
-
-	query := `
-	WITH T AS 
-	(SELECT DISTINCT MODULE_LAYER_ID, MODULE_LAYER_CODE, PRIORITY
-	FROM dp_monitor.v_Config_BatchModuleParameters
-	WHERE BATCH_CODE = $1
-	ORDER BY PRIORITY ASC
-	)
-	SELECT DISTINCT MODULE_LAYER_ID, MODULE_LAYER_CODE
-	FROM T
-	`
-	rows, err := db.QueryContext(ctx, query, batchCode)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var layer domain.ExecutionLayer
-
-		if err = rows.Scan(&layer.LayerID, &layer.LayerCode); err != nil {
-			return nil, err
-		}
-		layers = append(layers, layer)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return layers, nil
-}
-
 func (r *Repository) InsertLayerRun(ctx context.Context, db DBTX, layer domain.ExecutionLayer, batchRunID string) (domain.ExecutionLayer, error) {
 	layerRunID := layer
 	query := `
@@ -67,12 +33,12 @@ func (r *Repository) CheckLayerStatus(ctx context.Context, db DBTX, batchRunID s
 	status := "SUCCESS"
 	query := `
 	SELECT
-		MODULE_CODE
+		MODULE_RUN_STATUS
 	FROM dp_monitor.v_Log_BatchModuleRun
 	WHERE 1 = 1
 	  AND BATCH_RUN_ID = $1
 	  AND LAYER_CODE = $2
-	  AND MODULE_RUN_STATUS = 'FAILED'
+	  AND MODULE_RUN_STATUS IN ('FAILED', 'PENDING')
 	`
 	rows, err := db.QueryContext(ctx, query, batchRunID, layerCode)
 	if err != nil {
@@ -81,31 +47,29 @@ func (r *Repository) CheckLayerStatus(ctx context.Context, db DBTX, batchRunID s
 	defer rows.Close()
 
 	for rows.Next() {
-		var md domain.ExecutionUnit
+		var moduleStatus string
 
-		err := rows.Scan(&md.ModuleCode)
+		err := rows.Scan(&moduleStatus)
 		if err != nil {
 			return "", err
 		}
-		if md.ModuleCode != "" {
+		// A failure takes precedence over pending work regardless of the order returned by PostgreSQL.
+		if moduleStatus == "FAILED" {
 			status = "FAILED"
+		} else if status == "SUCCESS" {
+			status = "PENDING"
 		}
 	}
-	return status, nil
+	return status, rows.Err()
 }
 
 func (r *Repository) UpdateLayerStatus(ctx context.Context, db DBTX, layerRunID string, status string) error {
 	query := `
 	UPDATE dp_ctrl.LOG_LAYER_RUN
-	SET STATUS = $1
+	SET STATUS = $1, REPROCESS_RUN = CASE WHEN $1 = 'SUCCESS' THEN 'N' ELSE REPROCESS_RUN END
 	WHERE LAYER_RUN_ID = $2
 	`
 
-	rows, err := db.QueryContext(ctx, query, status, layerRunID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	return nil
+	_, err := db.ExecContext(ctx, query, status, layerRunID)
+	return err
 }

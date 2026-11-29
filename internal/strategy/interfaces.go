@@ -1,4 +1,4 @@
-// Package strategy return an execution strategy for the worker pool
+// Package strategy keeps layer-specific work out of the worker pool.
 package strategy
 
 import (

@@ -3,32 +3,50 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
 
 	"github.com/VladAluas/Sisyphus/internal/config"
 	"github.com/VladAluas/Sisyphus/internal/db"
+	"github.com/VladAluas/Sisyphus/internal/extractors"
 	"github.com/VladAluas/Sisyphus/internal/orchestrator"
 	"github.com/VladAluas/Sisyphus/internal/repository"
+	"github.com/VladAluas/Sisyphus/internal/secrets"
 	"github.com/VladAluas/Sisyphus/internal/service"
+	"github.com/VladAluas/Sisyphus/internal/storage"
 	"github.com/VladAluas/Sisyphus/internal/strategy"
 	"github.com/VladAluas/Sisyphus/internal/worker"
 )
 
 func main() {
-	// CLI arguments
-	args := os.Args
-	cfg, err := config.Load()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// Exit from main only after run returns so its deferred cleanup can finish.
+	err := run(ctx, os.Args[1:])
+	stop()
 	if err != nil {
 		log.Fatal(err)
 	}
+}
 
-	if len(args) < 2 {
-		log.Fatal("batch code missing")
+func run(ctx context.Context, args []string) error {
+	// Report invocation errors before reading credentials or opening a database connection.
+	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
+		return errors.New("batch code missing")
 	}
-	batchCode := args[1]
+	batchCode := args[0]
 
-	// Database
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load configuration: %w", err)
+	}
+
 	pg, err := db.NewDatabase(
 		cfg.DBHost,
 		cfg.DBPort,
@@ -37,41 +55,55 @@ func main() {
 		cfg.DBPass,
 	)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("open metadata database: %w", err)
 	}
+	defer pg.Close()
 
-	// Context
-	ctx := context.Background()
-
-	// Worker Pool
+	// Keep source and storage concurrency bounded while modules in a layer run in parallel.
 	pool := worker.New(2)
-
-
-	// Repository
 	repo := repository.NewRepository(pg)
-
-	// Service
 	srv := service.NewBatchService(pg, repo)
 
-	//Create registers
-	stratReg := strategy.NewStrategyRegistry()
+	// Bronze workers share one MinIO client, and Silver-only runs can skip its setup.
+	objects := sync.OnceValues(func() (storage.Storage, error) {
+		if cfg.MinIOEndpoint == "" || cfg.MinIOAccessKey == "" || cfg.MinIOSecretKey == "" {
+			return nil, fmt.Errorf("Bronze modules require MinIO configuration")
+		}
+		return storage.NewMinioStorage(storage.MinIOConfig{
+			Endpoint: cfg.MinIOEndpoint, AccessKey: cfg.MinIOAccessKey,
+			SecretKey: cfg.MinIOSecretKey, UseSSL: cfg.MinIOUseSSL,
+		})
+	})
+	// Share one AppRole login across PostgreSQL workers. CSV and API sources need no token.
+	store := sync.OnceValues(func() (secrets.Store, error) {
+		if cfg.OpenBaoAddress == "" || cfg.OpenBaoRoleID == "" || cfg.OpenBaoSecretID == "" {
+			return nil, fmt.Errorf("PostgreSQL modules require OpenBao AppRole configuration")
+		}
+		return secrets.NewOpenBaoStore(ctx, cfg.OpenBaoAddress, cfg.OpenBaoRoleID, cfg.OpenBaoSecretID, cfg.OpenBaoMount)
+	})
+	postgres := extractors.NewPostgresqlExtractor(store, objects)
+	stratReg := strategy.NewStrategyRegistry(postgres, objects)
 
-	// Start Batch Run
 	plan, err := srv.StartBatchRun(ctx, batchCode)
 	if err != nil {
-		log.Fatal(err)
+		return fmt.Errorf("start batch %s: %w", batchCode, err)
 	}
 
-	// Orchestrator
-	orch := orchestrator.New(pool, stratReg)
-	err = orch.Run(ctx, plan)
-	if err != nil {
-		log.Fatal(err)
+	// Bound each status write so a stalled metadata connection cannot hold up finalization indefinitely.
+	updateModuleStatus := func(ctx context.Context, runID, status string) error {
+		statusCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		return repo.UpdateModuleStatus(statusCtx, runID, status)
 	}
+	orch := orchestrator.New(pool, stratReg, updateModuleStatus)
+	runErr := orch.Run(ctx, plan)
 
-	// Batch Status Update
-	err = srv.UpdateBatchRunStatus(ctx, plan)
-	if err != nil {
-		log.Fatal(err)
+	// Allow the final status write to finish after execution has been canceled.
+	statusCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	statusErr := srv.UpdateBatchRunStatus(statusCtx, plan, runErr)
+	if statusErr != nil {
+		statusErr = fmt.Errorf("record final status for batch %s: %w", batchCode, statusErr)
 	}
+	return errors.Join(runErr, statusErr)
 }

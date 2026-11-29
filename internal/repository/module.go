@@ -7,38 +7,8 @@ import (
 	"github.com/VladAluas/Sisyphus/internal/domain"
 )
 
-func (r *Repository) FindModules(ctx context.Context, db DBTX, batchCode string, layer domain.ExecutionLayer) ([]domain.ExecutionUnit, error) {
-	var modules []domain.ExecutionUnit
-
-	query := `
-		SELECT DISTINCT MODULE_ID, MODULE_CODE
-		FROM dp_monitor.v_Config_BatchModuleParameters
-		WHERE BATCH_CODE = $1
-		  AND MODULE_LAYER_ID = $2
-		`
-	rows, err := db.QueryContext(ctx, query, batchCode, layer.LayerID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var module domain.ExecutionUnit
-
-		err = rows.Scan(&module.ModuleID, &module.ModuleCode)
-		if err != nil {
-			return nil, err
-		}
-		modules = append(modules, module)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	return modules, nil
-}
-
 func (r *Repository) InsertModuleRun(ctx context.Context, db DBTX, batchRunID string, layerRunID string, module domain.ExecutionUnit) (domain.ExecutionUnit, error) {
+	// Retain source settings so dispatch can use the same module after its run ID is assigned.
 	moduleRun := module
 	query := `
 	INSERT INTO dp_ctrl.LOG_MODULE_RUN
@@ -50,7 +20,7 @@ func (r *Repository) InsertModuleRun(ctx context.Context, db DBTX, batchRunID st
 		,REPROCESS_RUN
 		,START_TIME
 	)
-	VALUES ($1, $2, $3, 'SUCCESS', 'N', Now())
+	VALUES ($1, $2, $3, 'PENDING', 'N', Now())
 	RETURNING MODULE_RUN_ID
 	`
 	err := db.QueryRowContext(ctx, query, batchRunID, layerRunID, module.ModuleID).Scan(&moduleRun.ModuleRunID)
@@ -58,7 +28,19 @@ func (r *Repository) InsertModuleRun(ctx context.Context, db DBTX, batchRunID st
 		return domain.ExecutionUnit{}, err
 	}
 
-	moduleRun.ModuleSourceSystem = "CSV"
-
 	return moduleRun, nil
+}
+
+func (r *Repository) UpdateModuleStatus(ctx context.Context, runID string, status string) error {
+	return r.SetModuleStatus(ctx, r.db, runID, status)
+}
+
+// SetModuleStatus clears an explicit reprocess request only after that module succeeds.
+func (r *Repository) SetModuleStatus(ctx context.Context, db DBTX, runID string, status string) error {
+	_, err := db.ExecContext(ctx, `
+		UPDATE dp_ctrl.LOG_MODULE_RUN
+		SET STATUS = $1, REPROCESS_RUN = CASE WHEN $1 = 'SUCCESS' THEN 'N' ELSE REPROCESS_RUN END
+		WHERE MODULE_RUN_ID = $2
+	`, status, runID)
+	return err
 }
