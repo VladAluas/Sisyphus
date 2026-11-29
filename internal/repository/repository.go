@@ -36,46 +36,24 @@ type DBTX interface {
 	) *sql.Row
 }
 
-func (r *Repository) InsertNewRun(ctx context.Context, db DBTX, batchCode string) (domain.ExecutionPlan, error) {
-	executionPlan, err := r.InsertBatchRun(ctx, db, batchCode)
-	if err != nil {
+func (r *Repository) InsertNewRun(ctx context.Context, db DBTX, plan domain.ExecutionPlan) (domain.ExecutionPlan, error) {
+	if err := r.InsertBatchRun(ctx, db, &plan.Batch); err != nil {
 		return domain.ExecutionPlan{}, err
 	}
 
-	// Insert the layers for the new batch
-	layers, err := r.FindLayers(ctx, db, batchCode)
-	if err != nil {
-		return domain.ExecutionPlan{}, err
-	}
-
-	var layerRuns []domain.ExecutionLayer
-
-	for _, layer := range layers {
-		var layerRun domain.ExecutionLayer
-		layerRun, err := r.InsertLayerRun(ctx, db, layer, executionPlan.Batch.BatchRunID)
+	for i, layer := range plan.Layers {
+		layerRun, err := r.InsertLayerRun(ctx, db, layer, plan.Batch.BatchRunID)
 		if err != nil {
 			return domain.ExecutionPlan{}, err
 		}
-
-		// Insert the Modules for each Layer
-		modules, err := r.FindModules(ctx, db, executionPlan.Batch.BatchCode, layerRun)
-		if err != nil {
-			return domain.ExecutionPlan{}, err
-		}
-
-		var moduleRuns []domain.ExecutionUnit
-		for _, module := range modules {
-			module, err := r.InsertModuleRun(ctx, db, executionPlan.Batch.BatchRunID, layerRun.LayerRunID, module)
+		for j, module := range layer.Modules {
+			moduleRun, err := r.InsertModuleRun(ctx, db, plan.Batch.BatchRunID, layerRun.LayerRunID, module)
 			if err != nil {
 				return domain.ExecutionPlan{}, err
 			}
-			moduleRuns = append(moduleRuns, module)
+			layerRun.Modules[j] = moduleRun
 		}
-		layerRun.Modules = moduleRuns
-		layerRuns = append(layerRuns, layerRun)
+		plan.Layers[i] = layerRun
 	}
-
-	executionPlan.Layers = layerRuns
-
-	return executionPlan, nil
+	return plan, nil
 }

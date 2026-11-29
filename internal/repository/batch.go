@@ -43,7 +43,7 @@ func (r *Repository) CheckRunningInstance(ctx context.Context, db DBTX, batchCod
 			return fmt.Errorf("%s is still running, retry later", b.Batch.BatchCode)
 		}
 	}
-	return nil
+	return rows.Err()
 }
 
 // FindRerunnableBatches checks to see if there are any instances that need to be run once more with the same setup
@@ -75,11 +75,11 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 	WHERE 1 = 1
 		AND b.BATCH_CODE = $1
 		AND (lmr.STATUS        = 'FAILED'
+			OR (lbr.STATUS = 'FAILED' AND lmr.STATUS = 'PENDING')
 			OR lbr.REPROCESS_RUN = 'Y'
 			OR llr.REPROCESS_RUN = 'Y'
 			OR lmr.REPROCESS_RUN = 'Y'
 				)
-	ORDER BY lbr.START_TIME
 	)
 	SELECT
 		 BATCH_ID
@@ -92,6 +92,7 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 		,MODULE_CODE
 		,MODULE_RUN_ID
  FROM T
+ WHERE BATCH_RUN_ID = (SELECT BATCH_RUN_ID FROM T ORDER BY START_TIME, BATCH_RUN_ID LIMIT 1)
 	`
 
 	rows, err := db.QueryContext(ctx, query, batchCode)
@@ -172,10 +173,9 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 			plan.Layers[layerIndex].Modules = append(
 				plan.Layers[layerIndex].Modules,
 				domain.ExecutionUnit{
-					ModuleID:           moduleID,
-					ModuleCode:         moduleCode,
-					ModuleRunID:        moduleRunID,
-					ModuleSourceSystem: "CSV",
+					ModuleID:    moduleID,
+					ModuleCode:  moduleCode,
+					ModuleRunID: moduleRunID,
 				},
 			)
 		}
@@ -191,37 +191,12 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 }
 
 // InsertBatchRun initialises a new batch run and returns the ExecutionPlan with the batch information
-func (r *Repository) InsertBatchRun(ctx context.Context, db DBTX, batchCode string) (domain.ExecutionPlan, error) {
-	var batchRunID domain.ExecutionPlan
-	query := `
-	INSERT INTO dp_ctrl.LOG_BATCH_RUN
-	(
-		 BATCH_ID
-		,STATUS
-		,REPROCESS_RUN
-		,START_TIME
-	)
-	SELECT DISTINCT
-		 BATCH_ID
-		,'RUNNING'
-		,'N'
-		,Now()
-	FROM dp_monitor.v_Config_BatchModuleParameters
-	WHERE 1 = 1
-	  AND BATCH_CODE = $1
-	RETURNING BATCH_ID, BATCH_RUN_ID
-	`
-	err := db.QueryRowContext(ctx, query, batchCode).Scan(&batchRunID.Batch.BatchID, &batchRunID.Batch.BatchRunID)
-	if err != nil {
-		return domain.ExecutionPlan{}, err
-	}
-
-	err = db.QueryRowContext(ctx, `SELECT $1 AS BATCH_CODE`, batchCode).Scan(&batchRunID.Batch.BatchCode)
-	if err != nil {
-		return domain.ExecutionPlan{}, err
-	}
-
-	return batchRunID, nil
+func (r *Repository) InsertBatchRun(ctx context.Context, db DBTX, batch *domain.ExecutionBatch) error {
+	return db.QueryRowContext(ctx, `
+		INSERT INTO dp_ctrl.LOG_BATCH_RUN (BATCH_ID, STATUS, REPROCESS_RUN, START_TIME)
+		VALUES ($1, 'RUNNING', 'N', Now())
+		RETURNING BATCH_RUN_ID
+	`, batch.BatchID).Scan(&batch.BatchRunID)
 }
 
 func (r *Repository) CheckBatchStatus(ctx context.Context, db DBTX, batchRunID string) (string, error) {
@@ -232,7 +207,7 @@ func (r *Repository) CheckBatchStatus(ctx context.Context, db DBTX, batchRunID s
 	FROM dp_monitor.v_Log_BatchModuleRun
 	WHERE 1 = 1
 	  AND BATCH_RUN_ID = $1
-	  AND LAYER_RUN_STATUS = 'FAILED'
+	  AND LAYER_RUN_STATUS IN ('FAILED', 'PENDING')
 	`
 	rows, err := db.QueryContext(ctx, query, batchRunID)
 	if err != nil {
@@ -251,20 +226,15 @@ func (r *Repository) CheckBatchStatus(ctx context.Context, db DBTX, batchRunID s
 			status = "FAILED"
 		}
 	}
-	return status, nil
+	return status, rows.Err()
 }
 
 func (r *Repository) UpdateBatchStatus(ctx context.Context, db DBTX, batchRunID string, status string) error {
 	query := `
 	UPDATE dp_ctrl.LOG_BATCH_RUN
-	SET STATUS = $1
+	SET STATUS = $1, REPROCESS_RUN = CASE WHEN $1 = 'SUCCESS' THEN 'N' ELSE REPROCESS_RUN END
 	WHERE BATCH_RUN_ID = $2
 	`
-	rows, err := db.QueryContext(ctx, query, status, batchRunID)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	return nil
+	_, err := db.ExecContext(ctx, query, status, batchRunID)
+	return err
 }
