@@ -3,6 +3,7 @@ package domain
 
 import "net/url"
 
+// ExecutionPlan carries configuration and run IDs together so workers can execute without reloading metadata.
 type ExecutionPlan struct {
 	Batch  ExecutionBatch
 	Layers []ExecutionLayer
@@ -23,6 +24,7 @@ type ExecutionLayer struct {
 	Modules     []ExecutionUnit
 }
 
+// ExecutionUnit keeps the configured module ID for naming and the run ID for recording outcomes.
 type ExecutionUnit struct {
 	ModuleID           string
 	ModuleCode         string
@@ -40,6 +42,7 @@ type PostgreSQLSource struct {
 	Query      string
 }
 
+// ObjectKey stays stable across retries. Escape the identifiers so a slash in a code stays within one key segment.
 func (m ExecutionUnit) ObjectKey(extension string) string {
 	return url.PathEscape(m.ModuleCode) + "_" + url.PathEscape(m.ModuleID) + extension
 }

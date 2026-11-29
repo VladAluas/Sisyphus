@@ -23,6 +23,7 @@ func (p *CsvExtractor) Extract(ctx context.Context, task domain.ExecutionUnit) e
 	}
 	defer file.Close()
 
+	// Use the opened file’s size to give storage an exact upload length.
 	info, err := file.Stat()
 	if err != nil {
 		return fmt.Errorf("stat source CSV: %w", err)
@@ -35,5 +36,6 @@ func (p *CsvExtractor) Extract(ctx context.Context, task domain.ExecutionUnit) e
 	if err != nil {
 		return err
 	}
+	// Bronze keeps the source CSV intact so parsing and cleaning can happen downstream.
 	return objects.Put(ctx, task.MinIOBucket, task.ObjectKey(".csv"), file, info.Size())
 }

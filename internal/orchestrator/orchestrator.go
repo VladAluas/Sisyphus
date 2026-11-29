@@ -22,6 +22,7 @@ func New(pool *worker.Pool, strategies *strategy.StrategyRegistry, updateStatus 
 }
 
 func (o *Orchestrator) Run(ctx context.Context, plan domain.ExecutionPlan) error {
+	// A layer can depend on the artifacts produced by the preceding layer.
 	for _, layer := range plan.Layers {
 		executor, err := o.strategy.Get(layer.LayerCode)
 		if err != nil {
@@ -34,6 +35,7 @@ func (o *Orchestrator) Run(ctx context.Context, plan domain.ExecutionPlan) error
 				status = "FAILED"
 				runErr = fmt.Errorf("module %s: %w", unit.ModuleCode, runErr)
 			}
+			// Cancellation stops extraction, but the recorded outcome is needed to make the run retryable.
 			if err := o.updateStatus(context.WithoutCancel(ctx), unit.ModuleRunID, status); err != nil {
 				runErr = errors.Join(runErr, fmt.Errorf("record status for module %s: %w", unit.ModuleCode, err))
 			}

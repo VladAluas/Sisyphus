@@ -16,6 +16,7 @@ func NewRepository(db *sql.DB) *Repository {
 	return &Repository{db}
 }
 
+// DBTX lets the same repository operations participate in a caller transaction or run against the pool.
 type DBTX interface {
 	ExecContext(
 		ctx context.Context,
@@ -36,6 +37,7 @@ type DBTX interface {
 	) *sql.Row
 }
 
+// InsertNewRun attaches persisted IDs before dispatch so each worker can update its own run row.
 func (r *Repository) InsertNewRun(ctx context.Context, db DBTX, plan domain.ExecutionPlan) (domain.ExecutionPlan, error) {
 	if err := r.InsertBatchRun(ctx, db, &plan.Batch); err != nil {
 		return domain.ExecutionPlan{}, err

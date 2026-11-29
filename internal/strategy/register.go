@@ -9,11 +9,11 @@ import (
 func NewStrategyRegistry(postgres extractors.Extractor, objects func() (storage.Storage, error)) *StrategyRegistry {
 	r := NewRegistry()
 
-	// BRONZE STRATEGY
+	// Bronze dispatches by source type because the ingest path depends on the module.
 	brRegistry := extractors.NewExtractorsRegistry(postgres, objects)
 	brStrategy := NewBronzeStrategy(brRegistry)
 
-	// SILVER STRATEGY
+	// Silver has its own registry so transformation can evolve independently of ingestion.
 	slRegistry := transformers.NewCleanRegistry()
 	slStrategy := NewSilverStrategy(slRegistry)
 

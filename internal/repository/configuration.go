@@ -8,7 +8,7 @@ import (
 )
 
 func (r *Repository) LoadPlan(ctx context.Context, db DBTX, batchCode string) (domain.ExecutionPlan, error) {
-	// Read source settings from direct columns or the metadata view’s module parameters.
+	// Support flattened columns and Aedile’s module parameter map without a view migration.
 	rows, err := db.QueryContext(ctx, `
 		SELECT cfg.BATCH_ID, cfg.MODULE_LAYER_ID, cfg.MODULE_LAYER_CODE, MIN(cfg.PRIORITY),
 		       cfg.MODULE_ID, cfg.MODULE_CODE,
@@ -51,10 +51,12 @@ func (r *Repository) LoadPlan(ctx context.Context, db DBTX, batchCode string) (d
 		}
 		plan.Batch.BatchID = batchID
 		key := moduleKey{layer.LayerID, module.ModuleID}
+		// Conflicting rows would leave the worker with an ambiguous source or destination.
 		if seen[key] {
 			return domain.ExecutionPlan{}, fmt.Errorf("multiple configurations for module %s in layer %s", module.ModuleCode, layer.LayerCode)
 		}
 		seen[key] = true
+		// Preserve SQL priority order while folding module rows into their layers.
 		index, found := layerIndexes[layer.LayerID]
 		if !found {
 			index = len(plan.Layers)

@@ -1,4 +1,4 @@
-// Package secrets is meant to help with the management of passowords and secrets (Key Vaults)
+// Package secrets lets connectors retrieve credentials without depending on a specific vault.
 package secrets
 
 import "context"

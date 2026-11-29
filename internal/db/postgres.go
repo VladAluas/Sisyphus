@@ -8,6 +8,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+// NewDatabase opens the metadata pool independently of any database used as an extraction source.
 func NewDatabase(
 	host string,
 	port string,

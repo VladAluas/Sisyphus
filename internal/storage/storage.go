@@ -1,4 +1,4 @@
-// Package storage is meant to help with the connection between the ETL and the storage solution used
+// Package storage lets extractors stream objects without depending on a storage vendor’s client.
 package storage
 
 import (
@@ -7,6 +7,7 @@ import (
 )
 
 type Storage interface {
+	// Put accepts -1 for streams whose full size is unavailable before upload.
 	Put(
 		ctx context.Context,
 		bucket string,

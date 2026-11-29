@@ -7,6 +7,7 @@ import (
 	"github.com/VladAluas/Sisyphus/internal/domain"
 )
 
+// GeneralCleaner is a placeholder that lets the Silver layer participate in orchestration while cleaning is unimplemented.
 type GeneralCleaner struct{}
 
 func (p *GeneralCleaner) Clean(ctx context.Context, task domain.ExecutionUnit) error {

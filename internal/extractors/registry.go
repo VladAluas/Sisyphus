@@ -5,6 +5,7 @@ import (
 	"strings"
 )
 
+// ExtractorsRegistry normalizes source codes because metadata can vary in case or padding.
 type ExtractorsRegistry struct {
 	extractors map[string]Extractor
 }

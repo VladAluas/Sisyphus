@@ -53,6 +53,7 @@ func (r *Repository) CheckLayerStatus(ctx context.Context, db DBTX, batchRunID s
 		if err != nil {
 			return "", err
 		}
+		// A failure takes precedence over pending work regardless of the order returned by PostgreSQL.
 		if moduleStatus == "FAILED" {
 			status = "FAILED"
 		} else if status == "SUCCESS" {

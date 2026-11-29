@@ -8,6 +8,7 @@ import (
 )
 
 func (r *Repository) InsertModuleRun(ctx context.Context, db DBTX, batchRunID string, layerRunID string, module domain.ExecutionUnit) (domain.ExecutionUnit, error) {
+	// Retain source settings so dispatch can use the same module after its run ID is assigned.
 	moduleRun := module
 	query := `
 	INSERT INTO dp_ctrl.LOG_MODULE_RUN
@@ -34,6 +35,7 @@ func (r *Repository) UpdateModuleStatus(ctx context.Context, runID string, statu
 	return r.SetModuleStatus(ctx, r.db, runID, status)
 }
 
+// SetModuleStatus clears an explicit reprocess request only after that module succeeds.
 func (r *Repository) SetModuleStatus(ctx context.Context, db DBTX, runID string, status string) error {
 	_, err := db.ExecContext(ctx, `
 		UPDATE dp_ctrl.LOG_MODULE_RUN

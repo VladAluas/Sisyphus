@@ -26,7 +26,7 @@ func (s *BatchService) StartBatchRun(ctx context.Context, batchCode string) (dom
 	}
 	defer tx.Rollback()
 
-	// Serialize the running check and run claim across CLI invocations.
+	// Hold the same lock through the running check and the claim so two invocations cannot both start.
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, batchCode); err != nil {
 		return domain.ExecutionPlan{}, err
 	}
@@ -46,7 +46,7 @@ func (s *BatchService) StartBatchRun(ctx context.Context, batchCode string) (dom
 		return domain.ExecutionPlan{}, err
 	}
 
-	// Check for failed Batches from previous runs
+	// Reuse the prior run IDs so the retry updates the original history and preserves completed work.
 	fmt.Printf("Checking for previous failed runs of %s\n", batchCode)
 	if plan.Batch.BatchRunID != "" {
 		fmt.Printf("There was a failed batch: %s\n", plan.Batch.BatchRunID)
@@ -72,7 +72,7 @@ func (s *BatchService) StartBatchRun(ctx context.Context, batchCode string) (dom
 		fmt.Print("No failed Batch found. Continuing...\n")
 	}
 
-	// If there is no batch running at the time, create a new batchRun
+	// Allocate every run ID before workers start so each module has a status row to update.
 	fmt.Printf("%s is not running. Proceeding with new run\n", batchCode)
 
 	executionPlan, err := s.repo.InsertNewRun(ctx, tx, configured)
@@ -80,7 +80,7 @@ func (s *BatchService) StartBatchRun(ctx context.Context, batchCode string) (dom
 		return domain.ExecutionPlan{}, err
 	}
 
-	// COMMIT transactions
+	// Publish the batch claim and its child rows together so workers see a complete run.
 	if err = tx.Commit(); err != nil {
 		return domain.ExecutionPlan{}, err
 	}
@@ -95,6 +95,7 @@ func (s *BatchService) UpdateBatchRunStatus(ctx context.Context, batch domain.Ex
 	}
 	defer tx.Rollback()
 
+	// Roll module outcomes up to layers before deriving the batch status from those layers.
 	for _, ly := range b.Layers {
 		status, err := s.repo.CheckLayerStatus(ctx, tx, b.Batch.BatchRunID, ly.LayerCode)
 		if err != nil {
@@ -111,6 +112,7 @@ func (s *BatchService) UpdateBatchRunStatus(ctx context.Context, batch domain.Ex
 		return err
 	}
 
+	// Dispatch and status-write errors can fail a run before any module records FAILED.
 	if runErr != nil {
 		status = "FAILED"
 	}
@@ -126,6 +128,8 @@ func (s *BatchService) UpdateBatchRunStatus(ctx context.Context, batch domain.Ex
 	return nil
 }
 
+// configureRetry keeps the original run IDs but uses current settings and layer order.
+// This lets operators fix source configuration before retrying.
 func configureRetry(retry, configured []domain.ExecutionLayer) ([]domain.ExecutionLayer, error) {
 	pending := make(map[string]domain.ExecutionLayer, len(retry))
 	for _, layer := range retry {

@@ -36,8 +36,10 @@ func (p *APIExtractor) Extract(ctx context.Context, task domain.ExecutionUnit) e
 		return fmt.Errorf("request source API: %w", err)
 	}
 	defer resp.Body.Close()
+	// Reject error responses so downstream modules receive only successful source payloads.
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("source API returned HTTP %d", resp.StatusCode)
 	}
+	// Bronze preserves the source payload, and streaming avoids reading the whole response into memory.
 	return objects.Put(ctx, task.MinIOBucket, task.ObjectKey(".json"), resp.Body, resp.ContentLength)
 }

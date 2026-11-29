@@ -27,6 +27,7 @@ func NewOpenBaoStore(
 		return nil, fmt.Errorf("create OpenBao client: %w", err)
 	}
 
+	// Start with the configured AppRole identity even if the SDK inherited a token from the environment.
 	client.ClearToken()
 	login, err := client.Logical().WriteWithContext(ctx, "auth/approle/login", map[string]any{
 		"role_id":   roleID,
@@ -57,6 +58,7 @@ func (s *OpenBaoStore) Get(ctx context.Context, path string) (map[string]string,
 		return nil, fmt.Errorf("secret %q is missing", path)
 	}
 
+	// Reject malformed secret fields before they can be interpreted as connection settings.
 	result := make(map[string]string, len(secret.Data))
 
 	for key, value := range secret.Data {

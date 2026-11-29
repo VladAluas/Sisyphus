@@ -42,7 +42,7 @@ func NewMinioStorage(cfg MinIOConfig) (*MinIOStorage, error) {
 func (s *MinIOStorage) Put(ctx context.Context, bucket string, object string, reader io.Reader, size int64) error {
 	options := minio.PutObjectOptions{ContentType: mime.TypeByExtension(path.Ext(object))}
 	if size < 0 {
-		// Bound memory use for streams whose final size is unknown.
+		// Override the SDK’s large default multipart buffer to limit memory use per streaming worker.
 		options.PartSize = 32 * 1024 * 1024
 	}
 	_, err := s.client.PutObject(ctx, bucket, object, reader, size, options)
@@ -73,6 +73,7 @@ func (s *MinIOStorage) Delete(ctx context.Context, bucket string, object string)
 
 func (s *MinIOStorage) Exists(ctx context.Context, bucket string, object string) (bool, error) {
 	_, err := s.client.StatObject(ctx, bucket, object, minio.StatObjectOptions{})
+	// A missing object is a valid lookup result. Bucket and permission errors still need to surface.
 	if minio.ToErrorResponse(err).Code == "NoSuchKey" {
 		return false, nil
 	}

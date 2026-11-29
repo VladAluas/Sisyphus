@@ -33,6 +33,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("error loading .env file: %w", err)
 	}
 	mount := os.Getenv("OPENBAO_KV_MOUNT")
+	// Aedile Compose files can still supply the older mount setting.
 	if mount == "" {
 		mount = os.Getenv("OPENBAO_MOUNT")
 	}
@@ -57,6 +58,7 @@ func Load() (Config, error) {
 		MinIOEndpoint:  os.Getenv("MINIO_ENDPOINT"),
 		MinIOUseSSL:    useSSL,
 	}
+	// File-backed credentials support Docker secret mounts, with direct values taking precedence for local runs.
 	for _, secret := range []struct {
 		name  string
 		value *string

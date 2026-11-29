@@ -1,4 +1,4 @@
-// Package worker provides the interface for the orchestrator to organise e
+// Package worker bounds module concurrency within an execution layer.
 package worker
 
 import (

@@ -17,6 +17,7 @@ func New(workers int) *Pool {
 }
 
 func (p *Pool) Run(ctx context.Context, units []domain.ExecutionUnit, execute func(context.Context, domain.ExecutionUnit) error) error {
+	// An unbuffered queue avoids accumulating work ahead of the available workers.
 	jobs := make(chan domain.ExecutionUnit)
 	errs := make(chan error)
 
@@ -64,6 +65,7 @@ func (p *Pool) Run(ctx context.Context, units []domain.ExecutionUnit, execute fu
 		close(errs)
 	}()
 
+	// Drain every worker result even after an error so workers can finish and the layer can close.
 	var runErr error
 	for err := range errs {
 		if err != nil {

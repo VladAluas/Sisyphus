@@ -12,6 +12,7 @@ func NewExtractorsRegistry(postgres Extractor, objects func() (storage.Storage, 
 
 	r.Register("Postgresql", postgres)
 	r.Register("CSV", &CsvExtractor{objects: objects})
+	// Bound the complete HTTP exchange so a stalled API cannot occupy a worker indefinitely.
 	r.Register("API", &APIExtractor{client: &http.Client{Timeout: 2 * time.Minute}, objects: objects})
 
 	return r

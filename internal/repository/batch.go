@@ -8,7 +8,7 @@ import (
 	"github.com/VladAluas/Sisyphus/internal/domain"
 )
 
-// CheckRunningInstance makes sure that no other instance of a particular batch is running at the moment the process is triggered
+// CheckRunningInstance guards against overlapping executions and conflicting writes to the batch outputs.
 func (r *Repository) CheckRunningInstance(ctx context.Context, db DBTX, batchCode string) error {
 	query := `
 		SELECT BATCH_CODE
@@ -46,13 +46,13 @@ func (r *Repository) CheckRunningInstance(ctx context.Context, db DBTX, batchCod
 	return rows.Err()
 }
 
-// FindRerunnableBatches checks to see if there are any instances that need to be run once more with the same setup
-// The reprocessing can be due to a failure of a manual setup due to business logic
+// FindRerunnableBatches retains run IDs for failed, unfinished, or manually flagged work
+// so the retry updates the same execution history.
 func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCode string) (domain.ExecutionPlan, error) {
 	var plan domain.ExecutionPlan
 	var initialized bool
 
-	// If this query return results, I will simply return the execution plan for the failed BATCH / LAYER / MODULE
+	// Select one historical run so a retry cannot combine module records from separate attempts.
 	query := `
 	WITH T AS
 	(SELECT
@@ -132,7 +132,7 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 			return domain.ExecutionPlan{}, err
 		}
 
-		// Batch is the root of the plan.
+		// The joined rows repeat the batch identity for each child.
 		if !initialized {
 			plan.Batch = domain.ExecutionBatch{
 				BatchID:    batchID,
@@ -143,7 +143,7 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 			initialized = true
 		}
 
-		// Find the layer in the plan.
+		// Several selected modules can share the same layer run.
 		layerIndex := -1
 
 		for i := range plan.Layers {
@@ -153,7 +153,7 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 			}
 		}
 
-		// Layer does not exist yet.
+		// Keep one entry for each layer so its modules can be dispatched together.
 		if layerIndex == -1 {
 
 			plan.Layers = append(
@@ -168,7 +168,7 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 			layerIndex = len(plan.Layers) - 1
 		}
 
-		// Add module to the layer.
+		// The outer joins can return a layer without a module.
 		if moduleID != "" {
 			plan.Layers[layerIndex].Modules = append(
 				plan.Layers[layerIndex].Modules,
@@ -190,7 +190,7 @@ func (r *Repository) FindRerunnableBatches(ctx context.Context, db DBTX, batchCo
 	return plan, nil
 }
 
-// InsertBatchRun initialises a new batch run and returns the ExecutionPlan with the batch information
+// InsertBatchRun assigns the ID that ties layer and module records to this attempt.
 func (r *Repository) InsertBatchRun(ctx context.Context, db DBTX, batch *domain.ExecutionBatch) error {
 	return db.QueryRowContext(ctx, `
 		INSERT INTO dp_ctrl.LOG_BATCH_RUN (BATCH_ID, STATUS, REPROCESS_RUN, START_TIME)
