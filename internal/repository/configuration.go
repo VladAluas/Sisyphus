@@ -69,3 +69,5 @@ func (r *Repository) LoadPlan(ctx context.Context, db DBTX, batchCode string) (d
 	if len(plan.Layers) == 0 {
 		return domain.ExecutionPlan{}, fmt.Errorf("no modules configured for batch %s", batchCode)
 	}
+	return plan, nil
+}

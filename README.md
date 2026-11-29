@@ -13,7 +13,7 @@ configuration once per invocation and uses the same configuration for retries.
 
 ## Docker and Aedile
 
-Run `make image VERSION=0.10.0` to build the local tag used by Aedile's
+Run `make image VERSION=0.20.0` to build the local tag used by Aedile's
 `etl` service. From the Aedile project, `aedile run <batch-code>` starts a
 fresh job container using that tag and removes the container when it exits.
 
