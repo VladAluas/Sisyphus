@@ -46,32 +46,39 @@ func main() {
 	// Worker Pool
 	pool := worker.New(2)
 
-
 	// Repository
 	repo := repository.NewRepository(pg)
 
 	// Service
 	srv := service.NewBatchService(pg, repo)
 
-	//Create registers
-	stratReg := strategy.NewStrategyRegistry()
+	objects := sync.OnceValues(func() (storage.Storage, error) {
+		if cfg.MinIOEndpoint == "" || cfg.MinIOAccessKey == "" || cfg.MinIOSecretKey == "" {
+			return nil, fmt.Errorf("Bronze modules require MinIO configuration")
+		}
+		return storage.NewMinioStorage(storage.MinIOConfig{
+			Endpoint: cfg.MinIOEndpoint, AccessKey: cfg.MinIOAccessKey,
+			SecretKey: cfg.MinIOSecretKey, UseSSL: cfg.MinIOUseSSL,
+		})
+	})
+	store := sync.OnceValues(func() (secrets.Store, error) {
+		if cfg.OpenBaoAddress == "" || cfg.OpenBaoRoleID == "" || cfg.OpenBaoSecretID == "" {
+			return nil, fmt.Errorf("PostgreSQL modules require OpenBao AppRole configuration")
+		}
+		return secrets.NewOpenBaoStore(ctx, cfg.OpenBaoAddress, cfg.OpenBaoRoleID, cfg.OpenBaoSecretID, cfg.OpenBaoMount)
+	})
+	postgres := extractors.NewPostgresqlExtractor(store, objects)
+	stratReg := strategy.NewStrategyRegistry(postgres, objects)
 
-	// Start Batch Run
 	plan, err := srv.StartBatchRun(ctx, batchCode)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	// Orchestrator
-	orch := orchestrator.New(pool, stratReg)
-	err = orch.Run(ctx, plan)
-	if err != nil {
-		log.Fatal(err)
-	}
-
-	// Batch Status Update
-	err = srv.UpdateBatchRunStatus(ctx, plan)
-	if err != nil {
+	orch := orchestrator.New(pool, stratReg, repo.UpdateModuleStatus)
+	runErr := orch.Run(ctx, plan)
+	statusErr := srv.UpdateBatchRunStatus(context.WithoutCancel(ctx), plan, runErr)
+	if err := errors.Join(runErr, statusErr); err != nil {
 		log.Fatal(err)
 	}
 }
