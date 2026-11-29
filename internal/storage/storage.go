@@ -13,7 +13,7 @@ type Storage interface {
 		object string,
 		reader io.Reader,
 		size int64,
-	)
+	) error
 
 	Get(
 		ctx context.Context,
