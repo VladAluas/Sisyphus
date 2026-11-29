@@ -2,14 +2,15 @@ package strategy
 
 import (
 	"github.com/VladAluas/Sisyphus/internal/extractors"
+	"github.com/VladAluas/Sisyphus/internal/storage"
 	"github.com/VladAluas/Sisyphus/internal/transformers"
 )
 
-func NewStrategyRegistry() *StrategyRegistry {
+func NewStrategyRegistry(postgres extractors.Extractor, objects func() (storage.Storage, error)) *StrategyRegistry {
 	r := NewRegistry()
 
 	// BRONZE STRATEGY
-	brRegistry := extractors.NewExtractorsRegistry()
+	brRegistry := extractors.NewExtractorsRegistry(postgres, objects)
 	brStrategy := NewBronzeStrategy(brRegistry)
 
 	// SILVER STRATEGY
