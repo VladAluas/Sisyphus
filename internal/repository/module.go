@@ -39,8 +39,8 @@ func (r *Repository) UpdateModuleStatus(ctx context.Context, runID string, statu
 func (r *Repository) SetModuleStatus(ctx context.Context, db DBTX, runID string, status string) error {
 	_, err := db.ExecContext(ctx, `
 		UPDATE dp_ctrl.LOG_MODULE_RUN
-		SET STATUS = $1, REPROCESS_RUN = CASE WHEN $1 = 'SUCCESS' THEN 'N' ELSE REPROCESS_RUN END
+		SET STATUS = $1, REPROCESS_RUN = CASE WHEN $3 THEN 'N' ELSE REPROCESS_RUN END
 		WHERE MODULE_RUN_ID = $2
-	`, status, runID)
+	`, status, runID, status == "SUCCESS")
 	return err
 }
