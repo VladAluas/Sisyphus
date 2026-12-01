@@ -232,9 +232,9 @@ func (r *Repository) CheckBatchStatus(ctx context.Context, db DBTX, batchRunID s
 func (r *Repository) UpdateBatchStatus(ctx context.Context, db DBTX, batchRunID string, status string) error {
 	query := `
 	UPDATE dp_ctrl.LOG_BATCH_RUN
-	SET STATUS = $1, REPROCESS_RUN = CASE WHEN $1 = 'SUCCESS' THEN 'N' ELSE REPROCESS_RUN END
+	SET STATUS = $1, REPROCESS_RUN = CASE WHEN $3 THEN 'N' ELSE REPROCESS_RUN END
 	WHERE BATCH_RUN_ID = $2
 	`
-	_, err := db.ExecContext(ctx, query, status, batchRunID)
+	_, err := db.ExecContext(ctx, query, status, batchRunID, status == "SUCCESS")
 	return err
 }

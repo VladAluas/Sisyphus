@@ -66,10 +66,10 @@ func (r *Repository) CheckLayerStatus(ctx context.Context, db DBTX, batchRunID s
 func (r *Repository) UpdateLayerStatus(ctx context.Context, db DBTX, layerRunID string, status string) error {
 	query := `
 	UPDATE dp_ctrl.LOG_LAYER_RUN
-	SET STATUS = $1, REPROCESS_RUN = CASE WHEN $1 = 'SUCCESS' THEN 'N' ELSE REPROCESS_RUN END
+	SET STATUS = $1, REPROCESS_RUN = CASE WHEN $3 THEN 'N' ELSE REPROCESS_RUN END
 	WHERE LAYER_RUN_ID = $2
 	`
 
-	_, err := db.ExecContext(ctx, query, status, layerRunID)
+	_, err := db.ExecContext(ctx, query, status, layerRunID, status == "SUCCESS")
 	return err
 }
