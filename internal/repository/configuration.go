@@ -16,14 +16,15 @@ func (r *Repository) LoadPlan(ctx context.Context, db DBTX, batchCode string) (d
 		       COALESCE(NULLIF(cfg.data->>'postgres_secret_path', ''), cfg.data->'module_parameters'->>'postgres_secret_path', ''),
 		       COALESCE(NULLIF(cfg.data->>'postgres_query', ''), cfg.data->'module_parameters'->>'postgres_query', ''),
 		       COALESCE(NULLIF(cfg.data->>'minio_bucket', ''), cfg.data->'module_parameters'->>'minio_bucket', ''),
-		       COALESCE(NULLIF(cfg.data->>'csv_path', ''), cfg.data->'module_parameters'->>'csv_path', ''),
-		       COALESCE(NULLIF(cfg.data->>'api_url', ''), cfg.data->'module_parameters'->>'api_url', '')
+		       COALESCE(NULLIF(cfg.data->>'source_path', ''), cfg.data->'module_parameters'->>'source_path', ''),
+		       COALESCE(NULLIF(cfg.data->>'api_url', ''), cfg.data->'module_parameters'->>'api_url', ''),
+		       COALESCE(NULLIF(cfg.data->>'target_path', ''), cfg.data->'module_parameters'->>'target_path', '')
 		FROM (
 			SELECT v.*, to_jsonb(v) AS data
 			FROM dp_monitor.v_Config_BatchModuleParameters v
 			WHERE v.BATCH_CODE = $1
 		) cfg
-		GROUP BY 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12
+		GROUP BY 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13
 		ORDER BY 4, 2, 5
 	`, batchCode)
 	if err != nil {
@@ -43,7 +44,7 @@ func (r *Repository) LoadPlan(ctx context.Context, db DBTX, batchCode string) (d
 		source := &module.PostgreSQL
 		if err := rows.Scan(&batchID, &layer.LayerID, &layer.LayerCode, &priority,
 			&module.ModuleID, &module.ModuleCode, &module.ModuleSourceSystem,
-			&source.SecretPath, &source.Query, &module.MinIOBucket, &module.CSVPath, &module.APIURL); err != nil {
+			&source.SecretPath, &source.Query, &module.MinIOBucket, &module.SourcePath, &module.APIURL, &module.TargetPath); err != nil {
 			return domain.ExecutionPlan{}, err
 		}
 		if plan.Batch.BatchID != "" && plan.Batch.BatchID != batchID {

@@ -32,9 +32,10 @@ type ExecutionUnit struct {
 	ModuleSourceSystem string
 	ModuleStatus       string
 	PostgreSQL         PostgreSQLSource
-	CSVPath            string
+	SourcePath         string
 	APIURL             string
 	MinIOBucket        string
+	TargetPath         string
 }
 
 type PostgreSQLSource struct {

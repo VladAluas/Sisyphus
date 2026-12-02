@@ -34,17 +34,19 @@ them as keys in `module_parameters`.
 | `minio_bucket` | All | An existing destination bucket |
 | `postgres_secret_path` | PostgreSQL | Source connection secret path relative to the OpenBao KV v2 mount |
 | `postgres_query` | PostgreSQL | A read query whose result PostgreSQL can export with `COPY TO STDOUT` |
-| `csv_path` | CSV | Path to a CSV file readable by the process. Relative paths use the working directory. In a container, make the file available inside it. |
+| `source_path` | CSV | Source location for future ingestion. The current extractor includes this value in its test CSV. |
+| `target_path` | CSV | Destination prefix inside `minio_bucket`. Leave blank to write at the bucket root. |
 | `api_url` | API | HTTP or HTTPS URL returning JSON from a single unauthenticated GET |
 
-Each extractor writes to `<module_code>_<module_id>.csv` for PostgreSQL or CSV
-and `<module_code>_<module_id>.json` for API. For example, module `orders` with
-ID `42` writes `orders_42.csv` to its configured bucket. A successful retry
-writes to the same key. Any existing `minio_object_key` value is no longer used.
+A CSV module named `orders` with `minio_bucket=bronze` and
+`target_path=smoke/gapminder/` writes `smoke/gapminder/orders.csv` in the
+`bronze` bucket. It writes one row with the module name, source path, bucket,
+and target path. The source file is unnecessary for this test.
 
-PostgreSQL streams CSV with a header. The CSV extractor copies the file as-is.
-The API extractor streams the successful response body as-is and fails on
-non-2xx responses.
+PostgreSQL streams CSV with a header to `<module_code>_<module_id>.csv`.
+The API extractor streams a successful response as-is to
+`<module_code>_<module_id>.json` and fails on non-2xx responses.
+A successful retry writes to the same key.
 
 ### OpenBao for PostgreSQL sources
 
